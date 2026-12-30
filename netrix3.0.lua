@@ -2,7 +2,7 @@
 
 local Fluent = loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
 
-local IMAGE_ID = "rbxassetid://99262930883927"
+local IMAGE_ID = "rbxassetid://93648099558577"
 local BG_TRANSPARENCY = 0.88 -- 0 = imagem forte | 1 = invisível (ajuste a gosto)
 
 -- ==========================================
