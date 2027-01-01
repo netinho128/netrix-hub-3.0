@@ -1,70 +1,22 @@
--- NETRIX HUB FLUXO PVP 3.0
+-- NETRIX HUB 3.1
+-- Fluxo PVP | Interface limpa e deteccao rigorosa de alvos mortos/caidos
 
-local Fluent = loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
 
 local IMAGE_ID = "rbxassetid://93648099558577"
-local BG_TRANSPARENCY = 0.88 -- 0 = imagem forte | 1 = invisível (ajuste a gosto)
-
--- ==========================================
--- JANELA PRINCIPAL
--- ==========================================
-local Window = Fluent:CreateWindow({
-    Title = "🔥 NETRIX HUB 3.0",
-    SubTitle = "Fluxo PVP  •  YouTube: @Netrix ofc",
-    TabWidth = 150,
-    Size = UDim2.fromOffset(580, 400),
-    Acrylic = true,
-    Theme = "Amethyst", -- Dark, Darker, Light, Aqua, Amethyst, Rose
-    MinimizeKey = Enum.KeyCode.LeftControl
-})
-
--- Imagem de fundo semi-transparente dentro do painel
-task.spawn(function()
-    pcall(function()
-        local Root = Window.Root
-        local Background = Instance.new("ImageLabel")
-        Background.Name = "NetrixBackground"
-        Background.Parent = Root
-        Background.AnchorPoint = Vector2.new(0.5, 0.5)
-        Background.Position = UDim2.fromScale(0.5, 0.5)
-        Background.Size = UDim2.fromScale(1, 1)
-        Background.BackgroundTransparency = 1
-        Background.Image = IMAGE_ID
-        Background.ImageTransparency = BG_TRANSPARENCY
-        Background.ScaleType = Enum.ScaleType.Crop
-        Background.ZIndex = 50
-        Background.Active = false -- não bloqueia cliques
-
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 10)
-        corner.Parent = Background
-    end)
-end)
-
-local Tabs = {
-    Combat = Window:AddTab({ Title = "Combate", Icon = "crosshair" }),
-    Visuals = Window:AddTab({ Title = "Visuals (ESP)", Icon = "eye" }),
-    Movement = Window:AddTab({ Title = "Movimento", Icon = "gauge" }),
-    Discord = Window:AddTab({ Title = "Discord", Icon = "disc" })
-}
-
--- ==========================================
--- SERVIÇOS E CONFIGURAÇÕES
--- ==========================================
-local Services = {
-    Players = game:GetService("Players"),
-    RunService = game:GetService("RunService"),
-    UserInputService = game:GetService("UserInputService"),
-    TweenService = game:GetService("TweenService")
-}
-
-local LocalPlayer = Services.Players.LocalPlayer
-local Camera = workspace.CurrentCamera
+local DISCORD_URL = "https://discord.gg/yQyvXYM2CK"
 
 local Settings = {
     Aimbot = false,
-    AimPart = "Head", -- "Head" ou "Torso"
-    IgnoreDead = false,
+    AimPart = "Head",
+    IgnoreDead = true,
     IgnoreTeam = false,
     FOVSize = 100,
     ShowFOV = false,
@@ -78,180 +30,152 @@ local Settings = {
     Spinbot = false
 }
 
-local FOVCircle = Drawing.new("Circle")
-FOVCircle.Color = Color3.fromRGB(0, 255, 255)
-FOVCircle.Thickness = 1.5
-FOVCircle.Filled = false
-FOVCircle.Transparency = 0.8
-FOVCircle.Visible = false
-
 -- ==========================================
--- BOTÃO FLUTUANTE (QUADRADO ARREDONDADO)
+-- DETECCAO DE MORTE / CAIDO (DOWNED)
 -- ==========================================
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "NetrixFloatingButtonGui"
-ScreenGui.ResetOnSpawn = false
+local DeadCache = {}
 
-if syn and syn.protect_gui then
-    syn.protect_gui(ScreenGui)
-    ScreenGui.Parent = game.CoreGui
-elseif gethui then
-    ScreenGui.Parent = gethui()
-else
-    ScreenGui.Parent = game.CoreGui
+local function ClearDeadCache(player)
+    DeadCache[player] = nil
 end
 
-local FloatButton = Instance.new("ImageButton")
-FloatButton.Name = "NetrixFloatBtn"
-FloatButton.Parent = ScreenGui
-FloatButton.AnchorPoint = Vector2.new(0.5, 0.5)
-FloatButton.Size = UDim2.fromOffset(64, 64)
-FloatButton.Position = UDim2.new(0.06, 0, 0.2, 0)
-FloatButton.Image = IMAGE_ID
-FloatButton.BackgroundTransparency = 1 -- sem cor ao redor
-FloatButton.BorderSizePixel = 0
-FloatButton.AutoButtonColor = false
-FloatButton.ScaleType = Enum.ScaleType.Crop -- preenche o quadrado todo
-FloatButton.Active = true
-FloatButton.Draggable = true
+local function HookCharacter(player, char)
+    ClearDeadCache(player)
 
--- Quadrado meio redondo (aumente o 16 para ficar mais redondo, diminua para mais quadrado)
-local FloatCorner = Instance.new("UICorner")
-FloatCorner.CornerRadius = UDim.new(0, 16)
-FloatCorner.Parent = FloatButton
+    local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+    if not hum then return end
 
-local tweenInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    hum.Died:Connect(function()
+        DeadCache[player] = true
+    end)
 
-FloatButton.MouseEnter:Connect(function()
-    Services.TweenService:Create(FloatButton, tweenInfo, { Size = UDim2.fromOffset(72, 72) }):Play()
-end)
+    hum.HealthChanged:Connect(function(hp)
+        if hp <= 0.1 then
+            DeadCache[player] = true
+        elseif DeadCache[player] and hp > 1 then
+            DeadCache[player] = nil
+        end
+    end)
 
-FloatButton.MouseLeave:Connect(function()
-    Services.TweenService:Create(FloatButton, tweenInfo, { Size = UDim2.fromOffset(64, 64) }):Play()
-end)
+    hum.StateChanged:Connect(function(_, newState)
+        if newState == Enum.HumanoidStateType.Dead
+            or newState == Enum.HumanoidStateType.Ragdoll
+            or newState == Enum.HumanoidStateType.FallingDown
+            or newState == Enum.HumanoidStateType.Physics then
+            DeadCache[player] = true
+        end
+    end)
+end
 
-FloatButton.MouseButton1Down:Connect(function()
-    Services.TweenService:Create(FloatButton, tweenInfo, { Size = UDim2.fromOffset(58, 58) }):Play()
-end)
-
-FloatButton.MouseButton1Up:Connect(function()
-    Services.TweenService:Create(FloatButton, tweenInfo, { Size = UDim2.fromOffset(64, 64) }):Play()
-end)
-
-FloatButton.MouseButton1Click:Connect(function()
-    if Window then
-        Window:Minimize()
-    end
-end)
-
--- ==========================================
--- MARCADOR DE MORTOS (IGNORA NA HORA QUE MORRE)
--- ==========================================
-local DeadPlayers = {}
-
-local function HookPlayerDeath(player)
+local function HookPlayer(player)
     if player == LocalPlayer then return end
-
-    local function hookCharacter(char)
-        DeadPlayers[player] = nil
-
-        local humanoid = char:WaitForChild("Humanoid", 10)
-        if not humanoid then return end
-
-        humanoid.Died:Connect(function()
-            DeadPlayers[player] = true
-        end)
-
-        humanoid.HealthChanged:Connect(function(health)
-            if health <= 0 then
-                DeadPlayers[player] = true
-            end
-        end)
-    end
-
     if player.Character then
-        task.spawn(hookCharacter, player.Character)
+        task.spawn(HookCharacter, player, player.Character)
     end
-
     player.CharacterAdded:Connect(function(char)
-        task.spawn(hookCharacter, char)
+        task.spawn(HookCharacter, player, char)
     end)
-
     player.CharacterRemoving:Connect(function()
-        DeadPlayers[player] = true
+        DeadCache[player] = true
     end)
 end
 
-for _, player in pairs(Services.Players:GetPlayers()) do
-    HookPlayerDeath(player)
+for _, p in ipairs(Players:GetPlayers()) do
+    HookPlayer(p)
 end
-Services.Players.PlayerAdded:Connect(HookPlayerDeath)
+Players.PlayerAdded:Connect(HookPlayer)
 
--- ==========================================
--- DETECÇÃO DE JOGADORES VIVOS E DE TIME
--- ==========================================
-local function IsPlayerAlive(player)
+-- Verifica se o player esta realmente vivo e de pe (ignora morto/ragdoll/caido no chao)
+local function IsAliveStrict(player)
     if not player or player == LocalPlayer then return false end
-    if DeadPlayers[player] then return false end
+    if DeadCache[player] then return false end
 
     local char = player.Character
-    if not char or not char:IsDescendantOf(workspace) then return false end
+    if not char or not char.Parent or not char:IsDescendantOf(Workspace) then return false end
 
-    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    local hum = char:FindFirstChildOfClass("Humanoid")
     local head = char:FindFirstChild("Head")
     local root = char:FindFirstChild("HumanoidRootPart")
+    if not hum or not head or not root then return false end
 
-    if not humanoid or not head or not root then return false end
-    if humanoid.Health <= 0 then return false end
+    -- Vida zerada ou quase zero
+    if hum.Health <= 0.1 or hum.MaxHealth <= 0 then return false end
 
-    local state = humanoid:GetState()
-    if state == Enum.HumanoidStateType.Dead or state == Enum.HumanoidStateType.Physics then
+    -- Atributos comuns de jogos PvP (downed/dead/knocked)
+    if player:GetAttribute("Dead") == true
+        or player:GetAttribute("Downed") == true
+        or player:GetAttribute("Knocked") == true
+        or char:GetAttribute("Dead") == true
+        or char:GetAttribute("Downed") == true
+        or char:GetAttribute("Knocked") == true then
+        return false
+    end
+
+    -- BoolValues comuns de estado morto/caido
+    local deadVal = char:FindFirstChild("Dead") or char:FindFirstChild("IsDead") or char:FindFirstChild("Downed")
+    if deadVal and deadVal:IsA("BoolValue") and deadVal.Value == true then
+        return false
+    end
+
+    -- Estados de humanoid caido / morto / ragdoll
+    local state = hum:GetState()
+    if state == Enum.HumanoidStateType.Dead
+        or state == Enum.HumanoidStateType.Physics
+        or state == Enum.HumanoidStateType.Ragdoll
+        or state == Enum.HumanoidStateType.FallingDown
+        or state == Enum.HumanoidStateType.PlatformStanding then
+        return false
+    end
+
+    if hum.PlatformStand or hum.Sit then
+        -- Se estiver caido/deitado no chao, ignora
+        if root.CFrame.UpVector.Y < 0.45 then
+            return false
+        end
+    end
+
+    -- Checagem fisica: boneco deitado no chao (ragdoll / corpo morto sem Health=0)
+    if root.CFrame.UpVector.Y < 0.45 then
+        return false
+    end
+
+    -- Checagem extra: se a cabeca estiver muito abaixo ou quase na mesma altura do root deitado
+    if (head.Position.Y - root.Position.Y) < -0.5 then
+        return false
+    end
+
+    -- Verifica se a cabeca ainda tem joints conectados (em muitos jogos ela se solta na morte)
+    if not head:FindFirstAncestorOfClass("Model") then
         return false
     end
 
     return true
 end
 
--- Checagem básica (usada quando "Ignorar Mortos" está desligado)
 local function IsBasicValid(player)
     if not player or player == LocalPlayer then return false end
-
     local char = player.Character
-    if not char then return false end
-
-    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if not char or not char.Parent then return false end
+    local hum = char:FindFirstChildOfClass("Humanoid")
     local head = char:FindFirstChild("Head")
-    if not humanoid or not head then return false end
-
-    return humanoid.Health > 0
+    return hum and head and hum.Health > 0
 end
 
--- Verifica se o jogador é do mesmo time que você (funciona em 1x1, 2x2, 3x3, 4x4...)
 local function IsTeammate(player)
     if not player or player == LocalPlayer then return false end
-
-    -- 1) Sistema de times do Roblox
-    local myTeam, theirTeam = LocalPlayer.Team, player.Team
-    if myTeam and theirTeam then
-        return myTeam == theirTeam
+    if LocalPlayer.Team and player.Team then
+        return LocalPlayer.Team == player.Team
     end
-
-    -- 2) Jogos que guardam o time em atributo
     local myAttr, theirAttr = LocalPlayer:GetAttribute("Team"), player:GetAttribute("Team")
     if myAttr ~= nil and theirAttr ~= nil then
         return myAttr == theirAttr
     end
-
-    -- 3) Cor do time
     if not LocalPlayer.Neutral and not player.Neutral then
         return LocalPlayer.TeamColor == player.TeamColor
     end
-
-    -- Jogos sem time definido: ninguém é parceiro
     return false
 end
 
--- Parte do corpo onde o aimbot vai grudar (cabeça ou tronco)
 local function GetAimPart(char)
     if Settings.AimPart == "Torso" then
         return char:FindFirstChild("UpperTorso")
@@ -261,335 +185,768 @@ local function GetAimPart(char)
     return char:FindFirstChild("Head")
 end
 
-local function GetClosestPlayer()
-    local Target = nil
-    local TargetPart = nil
-    local MaxDistance = Settings.FOVSize
-    local CenterScreen = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+local function GetClosestTarget()
+    local bestPlayer, bestPart = nil, nil
+    local bestDist = Settings.FOVSize
+    local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
 
-    for _, player in pairs(Services.Players:GetPlayers()) do
-        local valid
-        if Settings.IgnoreDead then
-            valid = IsPlayerAlive(player)
-        else
-            valid = IsBasicValid(player)
+    for _, player in ipairs(Players:GetPlayers()) do
+        local ok = Settings.IgnoreDead and IsAliveStrict(player) or IsBasicValid(player)
+        if ok and Settings.IgnoreTeam and IsTeammate(player) then
+            ok = false
         end
 
-        if valid and Settings.IgnoreTeam and IsTeammate(player) then
-            valid = false
-        end
-
-        if valid then
-            local part = GetAimPart(player.Character)
+        if ok then
+            local char = player.Character
+            local part = char and GetAimPart(char)
             if part then
-                local partPos, onScreen = Camera:WorldToViewportPoint(part.Position)
-                if onScreen then
-                    local distance = (Vector2.new(partPos.X, partPos.Y) - CenterScreen).Magnitude
-                    if distance <= MaxDistance then
-                        MaxDistance = distance
-                        Target = player
-                        TargetPart = part
+                local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+                if onScreen and screenPos.Z > 0 then
+                    local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                    if dist <= bestDist then
+                        bestDist = dist
+                        bestPlayer = player
+                        bestPart = part
                     end
                 end
             end
         end
     end
-    return Target, TargetPart
+
+    return bestPlayer, bestPart
 end
 
 -- ==========================================
--- SISTEMA ESP
+-- DRAWING: FOV E ESP
 -- ==========================================
-local CyanColor = Color3.fromRGB(0, 255, 255)
-local ESPDrawings = {}
+local Accent = Color3.fromRGB(0, 212, 255)
 
-local function CreateESP(player)
-    if ESPDrawings[player] then return end
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Color = Accent
+FOVCircle.Thickness = 1.2
+FOVCircle.Filled = false
+FOVCircle.Transparency = 0.75
+FOVCircle.Visible = false
 
-    local drawings = {
-        Box = Drawing.new("Square"),
-        Line = Drawing.new("Line"),
-        Name = Drawing.new("Text")
-    }
+local ESPObjects = {}
 
-    drawings.Box.Color = CyanColor
-    drawings.Box.Thickness = 1.5
-    drawings.Box.Filled = false
+local function EnsureESP(player)
+    if ESPObjects[player] then return ESPObjects[player] end
 
-    drawings.Line.Color = CyanColor
-    drawings.Line.Thickness = 1
+    local box = Drawing.new("Square")
+    box.Color = Accent
+    box.Thickness = 1.2
+    box.Filled = false
+    box.Visible = false
 
-    drawings.Name.Color = CyanColor
-    drawings.Name.Size = 13
-    drawings.Name.Center = true
-    drawings.Name.Outline = true
+    local line = Drawing.new("Line")
+    line.Color = Accent
+    line.Thickness = 1
+    line.Visible = false
 
-    ESPDrawings[player] = drawings
+    local name = Drawing.new("Text")
+    name.Color = Color3.fromRGB(235, 240, 248)
+    name.Size = 13
+    name.Center = true
+    name.Outline = true
+    name.Visible = false
+
+    ESPObjects[player] = { Box = box, Line = line, Name = name }
+    return ESPObjects[player]
 end
 
-local function RemoveESP(player)
-    if ESPDrawings[player] then
-        for _, v in pairs(ESPDrawings[player]) do
-            v:Remove()
+local function HideESP(obj)
+    if not obj then return end
+    obj.Box.Visible = false
+    obj.Line.Visible = false
+    obj.Name.Visible = false
+end
+
+local function CleanupPlayer(player)
+    local obj = ESPObjects[player]
+    if obj then
+        pcall(function() obj.Box:Remove() end)
+        pcall(function() obj.Line:Remove() end)
+        pcall(function() obj.Name:Remove() end)
+        ESPObjects[player] = nil
+    end
+    ClearDeadCache(player)
+    if player.Character then
+        local hl = player.Character:FindFirstChild("NetrixChams")
+        if hl then hl:Destroy() end
+    end
+end
+
+Players.PlayerRemoving:Connect(CleanupPlayer)
+
+-- ==========================================
+-- INTERFACE NATIVA (ESTILO HUB PROFISSIONAL)
+-- ==========================================
+local function CreateGui()
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "NetrixHub31"
+    gui.ResetOnSpawn = false
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    if syn and syn.protect_gui then
+        syn.protect_gui(gui)
+        gui.Parent = game:GetService("CoreGui")
+    elseif gethui then
+        gui.Parent = gethui()
+    else
+        gui.Parent = game:GetService("CoreGui")
+    end
+    return gui
+end
+
+local Gui = CreateGui()
+
+local Colors = {
+    Window = Color3.fromRGB(16, 17, 21),
+    Sidebar = Color3.fromRGB(12, 13, 17),
+    Surface = Color3.fromRGB(22, 24, 30),
+    SurfaceHover = Color3.fromRGB(28, 31, 39),
+    Border = Color3.fromRGB(40, 44, 56),
+    Text = Color3.fromRGB(232, 236, 244),
+    Muted = Color3.fromRGB(132, 140, 156),
+    Accent = Color3.fromRGB(0, 212, 255),
+    Off = Color3.fromRGB(48, 52, 64)
+}
+
+local function MakeDraggable(frame, handle)
+    handle = handle or frame
+    local dragging = false
+    local dragInput, startPos, startFramePos
+
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            startPos = input.Position
+            startFramePos = frame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
         end
-        ESPDrawings[player] = nil
-    end
+    end)
 
-    DeadPlayers[player] = nil
+    handle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
 
-    if player.Character and player.Character:FindFirstChild("NetrixChams") then
-        player.Character.NetrixChams:Destroy()
-    end
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - startPos
+            frame.Position = UDim2.new(
+                startFramePos.X.Scale,
+                startFramePos.X.Offset + delta.X,
+                startFramePos.Y.Scale,
+                startFramePos.Y.Offset + delta.Y
+            )
+        end
+    end)
 end
 
-Services.Players.PlayerRemoving:Connect(RemoveESP)
+-- Botao flutuante limpo
+local FloatBtn = Instance.new("ImageButton")
+FloatBtn.Name = "NetrixFloat"
+FloatBtn.Parent = Gui
+FloatBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+FloatBtn.Size = UDim2.fromOffset(50, 50)
+FloatBtn.Position = UDim2.new(0.055, 0, 0.22, 0)
+FloatBtn.Image = IMAGE_ID
+FloatBtn.BackgroundTransparency = 1
+FloatBtn.BorderSizePixel = 0
+FloatBtn.AutoButtonColor = false
+FloatBtn.ScaleType = Enum.ScaleType.Crop
+FloatBtn.ZIndex = 30
+Instance.new("UICorner", FloatBtn).CornerRadius = UDim.new(0, 12)
+MakeDraggable(FloatBtn)
+
+-- Janela principal compacta
+local Main = Instance.new("Frame")
+Main.Name = "MainWindow"
+Main.Parent = Gui
+Main.AnchorPoint = Vector2.new(0.5, 0.5)
+Main.Position = UDim2.fromScale(0.5, 0.5)
+Main.Size = UDim2.fromOffset(470, 310)
+Main.BackgroundColor3 = Colors.Window
+Main.BackgroundTransparency = 0.06
+Main.BorderSizePixel = 0
+Main.ClipsDescendants = true
+Main.ZIndex = 5
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 8)
+
+local MainStroke = Instance.new("UIStroke", Main)
+MainStroke.Color = Colors.Border
+MainStroke.Thickness = 1
+
+-- Fundo sutil com a imagem do usuario
+local BgArt = Instance.new("ImageLabel")
+BgArt.Parent = Main
+BgArt.Size = UDim2.fromScale(1, 1)
+BgArt.BackgroundTransparency = 1
+BgArt.Image = IMAGE_ID
+BgArt.ImageTransparency = 0.90
+BgArt.ScaleType = Enum.ScaleType.Crop
+BgArt.ZIndex = 1
+
+-- Barra superior
+local TopBar = Instance.new("Frame")
+TopBar.Parent = Main
+TopBar.Size = UDim2.new(1, 0, 0, 36)
+TopBar.BackgroundColor3 = Colors.Sidebar
+TopBar.BackgroundTransparency = 0.1
+TopBar.BorderSizePixel = 0
+TopBar.ZIndex = 6
+
+local TopLine = Instance.new("Frame")
+TopLine.Parent = TopBar
+TopLine.Position = UDim2.new(0, 0, 1, -1)
+TopLine.Size = UDim2.new(1, 0, 0, 1)
+TopLine.BackgroundColor3 = Colors.Border
+TopLine.BorderSizePixel = 0
+TopLine.ZIndex = 7
+
+local TitleLbl = Instance.new("TextLabel")
+TitleLbl.Parent = TopBar
+TitleLbl.Position = UDim2.fromOffset(12, 0)
+TitleLbl.Size = UDim2.new(0, 220, 1, 0)
+TitleLbl.BackgroundTransparency = 1
+TitleLbl.Text = "NETRIX HUB"
+TitleLbl.TextColor3 = Colors.Text
+TitleLbl.Font = Enum.Font.GothamBold
+TitleLbl.TextSize = 13
+TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+TitleLbl.ZIndex = 7
+
+local VerLbl = Instance.new("TextLabel")
+VerLbl.Parent = TopBar
+VerLbl.Position = UDim2.fromOffset(96, 0)
+VerLbl.Size = UDim2.new(0, 120, 1, 0)
+VerLbl.BackgroundTransparency = 1
+VerLbl.Text = "v3.1  |  Fluxo PVP"
+VerLbl.TextColor3 = Colors.Muted
+VerLbl.Font = Enum.Font.Gotham
+VerLbl.TextSize = 11
+VerLbl.TextXAlignment = Enum.TextXAlignment.Left
+VerLbl.ZIndex = 7
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Parent = TopBar
+MinBtn.Size = UDim2.fromOffset(28, 24)
+MinBtn.Position = UDim2.new(1, -36, 0.5, -12)
+MinBtn.BackgroundColor3 = Colors.Surface
+MinBtn.Text = "-"
+MinBtn.TextColor3 = Colors.Muted
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.TextSize = 14
+MinBtn.BorderSizePixel = 0
+MinBtn.ZIndex = 8
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 5)
+
+MakeDraggable(Main, TopBar)
+
+-- Sidebar
+local Sidebar = Instance.new("Frame")
+Sidebar.Parent = Main
+Sidebar.Position = UDim2.fromOffset(0, 36)
+Sidebar.Size = UDim2.new(0, 118, 1, -36)
+Sidebar.BackgroundColor3 = Colors.Sidebar
+Sidebar.BackgroundTransparency = 0.12
+Sidebar.BorderSizePixel = 0
+Sidebar.ZIndex = 6
+
+local SideLine = Instance.new("Frame")
+SideLine.Parent = Sidebar
+SideLine.Position = UDim2.new(1, -1, 0, 0)
+SideLine.Size = UDim2.new(0, 1, 1, 0)
+SideLine.BackgroundColor3 = Colors.Border
+SideLine.BorderSizePixel = 0
+SideLine.ZIndex = 7
+
+local SideLayout = Instance.new("UIListLayout", Sidebar)
+SideLayout.Padding = UDim.new(0, 4)
+SideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local SidePad = Instance.new("UIPadding", Sidebar)
+SidePad.PaddingTop = UDim.new(0, 10)
+SidePad.PaddingLeft = UDim.new(0, 8)
+SidePad.PaddingRight = UDim.new(0, 8)
+
+-- Area de conteudo
+local Container = Instance.new("Frame")
+Container.Parent = Main
+Container.Position = UDim2.fromOffset(128, 44)
+Container.Size = UDim2.new(1, -138, 1, -52)
+Container.BackgroundTransparency = 1
+Container.ZIndex = 6
+
+-- Notificacao discreta
+local Toast = Instance.new("Frame")
+Toast.Parent = Gui
+Toast.Size = UDim2.fromOffset(220, 32)
+Toast.Position = UDim2.new(1, -236, 1, 50)
+Toast.BackgroundColor3 = Colors.Sidebar
+Toast.BorderSizePixel = 0
+Toast.ZIndex = 40
+Instance.new("UICorner", Toast).CornerRadius = UDim.new(0, 6)
+local ToastStroke = Instance.new("UIStroke", Toast)
+ToastStroke.Color = Colors.Border
+ToastStroke.Thickness = 1
+
+local ToastText = Instance.new("TextLabel")
+ToastText.Parent = Toast
+ToastText.Size = UDim2.fromScale(1, 1)
+ToastText.BackgroundTransparency = 1
+ToastText.TextColor3 = Colors.Text
+ToastText.Font = Enum.Font.GothamMedium
+ToastText.TextSize = 11
+ToastText.ZIndex = 41
+
+local function Notify(msg)
+    ToastText.Text = msg
+    TweenService:Create(Toast, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+        Position = UDim2.new(1, -236, 1, -46)
+    }):Play()
+    task.delay(2.4, function()
+        TweenService:Create(Toast, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+            Position = UDim2.new(1, -236, 1, 50)
+        }):Play()
+    end)
+end
+
+-- Abrir / fechar
+local isOpen = true
+local function SetOpen(state)
+    isOpen = state
+    Main.Visible = isOpen
+end
+
+FloatBtn.MouseButton1Click:Connect(function() SetOpen(not isOpen) end)
+MinBtn.MouseButton1Click:Connect(function() SetOpen(false) end)
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if not gp and input.KeyCode == Enum.KeyCode.LeftControl then
+        SetOpen(not isOpen)
+    end
+end)
+
+-- ==========================================
+-- COMPONENTES DA UI
+-- ==========================================
+local TabButtons = {}
+local TabPages = {}
+
+local function CreateTab(title, order)
+    local btn = Instance.new("TextButton")
+    btn.Parent = Sidebar
+    btn.Size = UDim2.new(1, 0, 0, 30)
+    btn.BackgroundColor3 = Colors.Surface
+    btn.BackgroundTransparency = 1
+    btn.BorderSizePixel = 0
+    btn.Text = "   " .. title
+    btn.TextColor3 = Colors.Muted
+    btn.Font = Enum.Font.GothamMedium
+    btn.TextSize = 12
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.LayoutOrder = order
+    btn.ZIndex = 8
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+    local indicator = Instance.new("Frame")
+    indicator.Name = "Indicator"
+    indicator.Parent = btn
+    indicator.Size = UDim2.new(0, 2, 0, 14)
+    indicator.Position = UDim2.new(0, 2, 0.5, -7)
+    indicator.BackgroundColor3 = Colors.Accent
+    indicator.BorderSizePixel = 0
+    indicator.Visible = false
+    indicator.ZIndex = 9
+    Instance.new("UICorner", indicator).CornerRadius = UDim.new(1, 0)
+
+    local page = Instance.new("ScrollingFrame")
+    page.Parent = Container
+    page.Size = UDim2.fromScale(1, 1)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 2
+    page.ScrollBarImageColor3 = Colors.Border
+    page.CanvasSize = UDim2.fromOffset(0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.ZIndex = 7
+
+    local layout = Instance.new("UIListLayout", page)
+    layout.Padding = UDim.new(0, 6)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+    btn.MouseButton1Click:Connect(function()
+        for k, p in pairs(TabPages) do
+            p.Visible = (k == title)
+        end
+        for k, b in pairs(TabButtons) do
+            local active = (k == title)
+            b.BackgroundTransparency = active and 0 or 1
+            b.TextColor3 = active and Colors.Text or Colors.Muted
+            b.Indicator.Visible = active
+        end
+    end)
+
+    TabButtons[title] = btn
+    TabPages[title] = page
+    return page
+end
+
+local function AddSection(page, name)
+    local lbl = Instance.new("TextLabel")
+    lbl.Parent = page
+    lbl.Size = UDim2.new(1, -4, 0, 18)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = string.upper(name)
+    lbl.TextColor3 = Colors.Muted
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 10
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 8
+end
+
+local function AddToggle(page, label, default, callback)
+    local row = Instance.new("Frame")
+    row.Parent = page
+    row.Size = UDim2.new(1, -4, 0, 32)
+    row.BackgroundColor3 = Colors.Surface
+    row.BackgroundTransparency = 0.25
+    row.BorderSizePixel = 0
+    row.ZIndex = 8
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Parent = row
+    lbl.Position = UDim2.fromOffset(10, 0)
+    lbl.Size = UDim2.new(1, -56, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = label
+    lbl.TextColor3 = Colors.Text
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 9
+
+    local state = default or false
+    local track = Instance.new("TextButton")
+    track.Parent = row
+    track.Size = UDim2.fromOffset(34, 18)
+    track.Position = UDim2.new(1, -44, 0.5, -9)
+    track.BackgroundColor3 = state and Colors.Accent or Colors.Off
+    track.Text = ""
+    track.BorderSizePixel = 0
+    track.ZIndex = 9
+    Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame")
+    knob.Parent = track
+    knob.Size = UDim2.fromOffset(12, 12)
+    knob.Position = state and UDim2.fromOffset(19, 3) or UDim2.fromOffset(3, 3)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 10
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    track.MouseButton1Click:Connect(function()
+        state = not state
+        TweenService:Create(track, TweenInfo.new(0.12), {
+            BackgroundColor3 = state and Colors.Accent or Colors.Off
+        }):Play()
+        TweenService:Create(knob, TweenInfo.new(0.12), {
+            Position = state and UDim2.fromOffset(19, 3) or UDim2.fromOffset(3, 3)
+        }):Play()
+        if callback then callback(state) end
+    end)
+end
+
+local function AddSelector(page, label, options, defaultIndex, callback)
+    local idx = defaultIndex or 1
+    local row = Instance.new("Frame")
+    row.Parent = page
+    row.Size = UDim2.new(1, -4, 0, 32)
+    row.BackgroundColor3 = Colors.Surface
+    row.BackgroundTransparency = 0.25
+    row.BorderSizePixel = 0
+    row.ZIndex = 8
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Parent = row
+    lbl.Position = UDim2.fromOffset(10, 0)
+    lbl.Size = UDim2.new(1, -110, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = label
+    lbl.TextColor3 = Colors.Text
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 9
+
+    local btn = Instance.new("TextButton")
+    btn.Parent = row
+    btn.Size = UDim2.fromOffset(88, 22)
+    btn.Position = UDim2.new(1, -96, 0.5, -11)
+    btn.BackgroundColor3 = Colors.Off
+    btn.BorderSizePixel = 0
+    btn.Text = options[idx]
+    btn.TextColor3 = Colors.Text
+    btn.Font = Enum.Font.GothamMedium
+    btn.TextSize = 11
+    btn.ZIndex = 9
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+    btn.MouseButton1Click:Connect(function()
+        idx = (idx % #options) + 1
+        btn.Text = options[idx]
+        if callback then callback(options[idx]) end
+    end)
+end
+
+local function AddSlider(page, label, minV, maxV, defaultV, callback)
+    local value = defaultV or minV
+    local row = Instance.new("Frame")
+    row.Parent = page
+    row.Size = UDim2.new(1, -4, 0, 44)
+    row.BackgroundColor3 = Colors.Surface
+    row.BackgroundTransparency = 0.25
+    row.BorderSizePixel = 0
+    row.ZIndex = 8
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Parent = row
+    lbl.Position = UDim2.fromOffset(10, 5)
+    lbl.Size = UDim2.new(1, -60, 0, 16)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = label
+    lbl.TextColor3 = Colors.Text
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 9
+
+    local valLbl = Instance.new("TextLabel")
+    valLbl.Parent = row
+    valLbl.Position = UDim2.new(1, -48, 0, 5)
+    valLbl.Size = UDim2.fromOffset(38, 16)
+    valLbl.BackgroundTransparency = 1
+    valLbl.Text = tostring(value)
+    valLbl.TextColor3 = Colors.Accent
+    valLbl.Font = Enum.Font.GothamBold
+    valLbl.TextSize = 11
+    valLbl.TextXAlignment = Enum.TextXAlignment.Right
+    valLbl.ZIndex = 9
+
+    local bar = Instance.new("Frame")
+    bar.Parent = row
+    bar.Position = UDim2.fromOffset(10, 29)
+    bar.Size = UDim2.new(1, -20, 0, 5)
+    bar.BackgroundColor3 = Colors.Off
+    bar.BorderSizePixel = 0
+    bar.ZIndex = 9
+    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+    local fill = Instance.new("Frame")
+    fill.Parent = bar
+    fill.Size = UDim2.fromScale((value - minV) / (maxV - minV), 1)
+    fill.BackgroundColor3 = Colors.Accent
+    fill.BorderSizePixel = 0
+    fill.ZIndex = 10
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+    local dragging = false
+    local function update(input)
+        local rel = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+        value = math.floor(minV + (maxV - minV) * rel + 0.5)
+        fill.Size = UDim2.fromScale(rel, 1)
+        valLbl.Text = tostring(value)
+        if callback then callback(value) end
+    end
+
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            update(input)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            update(input)
+        end
+    end)
+end
+
+local function AddButton(page, label, callback)
+    local btn = Instance.new("TextButton")
+    btn.Parent = page
+    btn.Size = UDim2.new(1, -4, 0, 32)
+    btn.BackgroundColor3 = Colors.Surface
+    btn.BackgroundTransparency = 0.2
+    btn.BorderSizePixel = 0
+    btn.Text = label
+    btn.TextColor3 = Colors.Text
+    btn.Font = Enum.Font.GothamMedium
+    btn.TextSize = 12
+    btn.ZIndex = 8
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+    local stroke = Instance.new("UIStroke", btn)
+    stroke.Color = Colors.Border
+    stroke.Thickness = 1
+
+    btn.MouseButton1Click:Connect(function()
+        if callback then callback() end
+    end)
+end
+
+-- ==========================================
+-- ABAS (SEM EMOJIS)
+-- ==========================================
+local CombatPage = CreateTab("Combate", 1)
+local VisualsPage = CreateTab("Visuals", 2)
+local MovementPage = CreateTab("Movimento", 3)
+local DiscordPage = CreateTab("Discord", 4)
+
+AddSection(CombatPage, "Mira")
+AddToggle(CombatPage, "Aimbot", false, function(v) Settings.Aimbot = v end)
+AddSelector(CombatPage, "Mirar em", { "Cabeca", "Tronco" }, 1, function(v)
+    Settings.AimPart = (v == "Tronco") and "Torso" or "Head"
+end)
+AddToggle(CombatPage, "Ignorar Mortos", true, function(v) Settings.IgnoreDead = v end)
+AddToggle(CombatPage, "Ignorar Parceiro", false, function(v) Settings.IgnoreTeam = v end)
+
+AddSection(CombatPage, "FOV")
+AddToggle(CombatPage, "Mostrar FOV", false, function(v) Settings.ShowFOV = v end)
+AddSlider(CombatPage, "Tamanho do FOV", 30, 500, 100, function(v) Settings.FOVSize = v end)
+
+AddSection(VisualsPage, "ESP")
+AddToggle(VisualsPage, "Ativar ESP", false, function(v) Settings.ESP_Master = v end)
+AddToggle(VisualsPage, "Chams", false, function(v) Settings.ESP_Player = v end)
+AddToggle(VisualsPage, "Caixas", false, function(v) Settings.ESP_Boxes = v end)
+AddToggle(VisualsPage, "Linhas", false, function(v) Settings.ESP_Lines = v end)
+AddToggle(VisualsPage, "Nomes", false, function(v) Settings.ESP_Names = v end)
+
+AddSection(MovementPage, "Extras")
+AddToggle(MovementPage, "Spinbot", false, function(v) Settings.Spinbot = v end)
+
+AddSection(DiscordPage, "Comunidade")
+AddButton(DiscordPage, "Copiar Link do Discord", function()
+    if setclipboard then
+        setclipboard(DISCORD_URL)
+    end
+    Notify("Link do Discord copiado")
+end)
+
+-- Ativa primeira aba
+TabButtons["Combate"].BackgroundTransparency = 0
+TabButtons["Combate"].TextColor3 = Colors.Text
+TabButtons["Combate"].Indicator.Visible = true
+TabPages["Combate"].Visible = true
 
 -- ==========================================
 -- LOOP PRINCIPAL
 -- ==========================================
-Services.RunService.RenderStepped:Connect(function()
-    local CenterScreen = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-    FOVCircle.Position = CenterScreen
+RunService.RenderStepped:Connect(function()
+    local viewport = Camera.ViewportSize
+    local center = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
+
+    FOVCircle.Position = center
     FOVCircle.Radius = Settings.FOVSize
     FOVCircle.Visible = Settings.ShowFOV
 
     if Settings.Aimbot then
-        local target, part = GetClosestPlayer()
+        local target, part = GetClosestTarget()
         if target and part then
-            -- confere de novo se o alvo morreu antes de grudar
-            if not Settings.IgnoreDead or IsPlayerAlive(target) then
+            if not Settings.IgnoreDead or IsAliveStrict(target) then
                 Camera.CFrame = CFrame.new(Camera.CFrame.Position, part.Position)
             end
         end
     end
 
-    if Settings.Spinbot and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-        local hrp = LocalPlayer.Character.HumanoidRootPart
-        hrp.CFrame = hrp.CFrame * CFrame.Angles(0, math.rad(150), 0)
+    if Settings.Spinbot and LocalPlayer.Character then
+        local hrp = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            hrp.CFrame = hrp.CFrame * CFrame.Angles(0, math.rad(150), 0)
+        end
     end
 
-    for _, player in pairs(Services.Players:GetPlayers()) do
+    for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer then
-            if not ESPDrawings[player] then CreateESP(player) end
+            local obj = EnsureESP(player)
+            local char = player.Character
+            local show = Settings.ESP_Master and IsAliveStrict(player) and not (Settings.IgnoreTeam and IsTeammate(player))
 
-            local drawings = ESPDrawings[player]
+            if show and char then
+                local root = char:FindFirstChild("HumanoidRootPart")
+                local head = char:FindFirstChild("Head")
+                if root and head then
+                    local rootPos, onScreen = Camera:WorldToViewportPoint(root.Position)
+                    if onScreen and rootPos.Z > 0 then
+                        local headPos = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.65, 0))
+                        local feetPos = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3.0, 0))
 
-            -- ESP só aparece em jogador vivo e que não seja do seu time
-            local showThis = IsPlayerAlive(player)
-            if showThis and Settings.IgnoreTeam and IsTeammate(player) then
-                showThis = false
-            end
+                        local height = math.clamp(math.abs(feetPos.Y - headPos.Y), 12, 600)
+                        local width = height * 0.58
+                        local boxX = rootPos.X - width * 0.5
+                        local boxY = headPos.Y
 
-            if Settings.ESP_Master and showThis then
-                local char = player.Character
-                local cframe, size = char:GetBoundingBox()
-                local screenPos, onScreen = Camera:WorldToViewportPoint(cframe.Position)
+                        obj.Box.Size = Vector2.new(width, height)
+                        obj.Box.Position = Vector2.new(boxX, boxY)
+                        obj.Box.Visible = Settings.ESP_Boxes
 
-                if onScreen then
-                    local topWorld = cframe.Position + Vector3.new(0, size.Y / 2, 0)
-                    local bottomWorld = cframe.Position - Vector3.new(0, size.Y / 2, 0)
+                        obj.Line.From = Vector2.new(viewport.X * 0.5, viewport.Y)
+                        obj.Line.To = Vector2.new(rootPos.X, feetPos.Y)
+                        obj.Line.Visible = Settings.ESP_Lines
 
-                    local topScreen = Camera:WorldToViewportPoint(topWorld)
-                    local bottomScreen = Camera:WorldToViewportPoint(bottomWorld)
+                        obj.Name.Text = player.Name
+                        obj.Name.Position = Vector2.new(rootPos.X, boxY - 16)
+                        obj.Name.Visible = Settings.ESP_Names
 
-                    local height = math.abs(topScreen.Y - bottomScreen.Y)
-                    local width = height / 1.6
-
-                    if Settings.ESP_Boxes then
-                        drawings.Box.Size = Vector2.new(width, height)
-                        drawings.Box.Position = Vector2.new(screenPos.X - width / 2, topScreen.Y)
-                        drawings.Box.Visible = true
-                    else
-                        drawings.Box.Visible = false
-                    end
-
-                    if Settings.ESP_Lines then
-                        drawings.Line.From = Vector2.new(Camera.ViewportSize.X / 2, 0)
-                        drawings.Line.To = Vector2.new(screenPos.X, topScreen.Y)
-                        drawings.Line.Visible = true
-                    else
-                        drawings.Line.Visible = false
-                    end
-
-                    if Settings.ESP_Names then
-                        drawings.Name.Text = player.Name
-                        drawings.Name.Position = Vector2.new(screenPos.X, topScreen.Y - 16)
-                        drawings.Name.Visible = true
-                    else
-                        drawings.Name.Visible = false
-                    end
-
-                    if Settings.ESP_Player then
-                        local highlight = char:FindFirstChild("NetrixChams")
-                        if not highlight then
-                            highlight = Instance.new("Highlight")
-                            highlight.Name = "NetrixChams"
-                            highlight.FillColor = CyanColor
-                            highlight.OutlineColor = CyanColor
-                            highlight.FillTransparency = 0.5
-                            highlight.OutlineTransparency = 0
-                            highlight.Parent = char
-                        end
-                        highlight.Enabled = true
-                    else
-                        if char:FindFirstChild("NetrixChams") then
+                        if Settings.ESP_Player then
+                            local hl = char:FindFirstChild("NetrixChams")
+                            if not hl then
+                                hl = Instance.new("Highlight")
+                                hl.Name = "NetrixChams"
+                                hl.FillColor = Accent
+                                hl.OutlineColor = Accent
+                                hl.FillTransparency = 0.55
+                                hl.OutlineTransparency = 0
+                                hl.Adornee = char
+                                hl.Parent = char
+                            end
+                            hl.Enabled = true
+                        elseif char:FindFirstChild("NetrixChams") then
                             char.NetrixChams.Enabled = false
                         end
+                    else
+                        HideESP(obj)
+                        if char:FindFirstChild("NetrixChams") then char.NetrixChams.Enabled = false end
                     end
                 else
-                    drawings.Box.Visible = false
-                    drawings.Line.Visible = false
-                    drawings.Name.Visible = false
-                    if char:FindFirstChild("NetrixChams") then char.NetrixChams.Enabled = false end
+                    HideESP(obj)
                 end
             else
-                drawings.Box.Visible = false
-                drawings.Line.Visible = false
-                drawings.Name.Visible = false
-                if player.Character and player.Character:FindFirstChild("NetrixChams") then
-                    player.Character.NetrixChams.Enabled = false
+                HideESP(obj)
+                if char and char:FindFirstChild("NetrixChams") then
+                    char.NetrixChams.Enabled = false
                 end
             end
         end
     end
 end)
-
--- ==========================================
--- INTERFACE: ABA COMBATE
--- ==========================================
-Tabs.Combat:AddSection("🎯 Mira")
-
-Tabs.Combat:AddToggle("Aimbot", {
-    Title = "🎯 Aimbot",
-    Description = "Trava a mira no alvo mais próximo",
-    Default = false,
-    Callback = function(v) Settings.Aimbot = v end
-})
-
-Tabs.Combat:AddDropdown("AimPart", {
-    Title = "🎯 Mirar em",
-    Description = "Escolha onde o aimbot gruda: cabeça ou tronco",
-    Values = { "Cabeça", "Tronco" },
-    Default = "Cabeça",
-    Callback = function(v)
-        Settings.AimPart = (v == "Tronco") and "Torso" or "Head"
-    end
-})
-
-Tabs.Combat:AddToggle("IgnoreDead", {
-    Title = "💀 Ignorar Mortos",
-    Description = "Larga o alvo na hora que ele morre e não mira em caídos",
-    Default = false,
-    Callback = function(v) Settings.IgnoreDead = v end
-})
-
-Tabs.Combat:AddToggle("IgnoreTeam", {
-    Title = "🤝 Ignorar Parceiro do Time",
-    Description = "Aimbot e ESP ignoram quem é do seu time (só inimigos)",
-    Default = false,
-    Callback = function(v) Settings.IgnoreTeam = v end
-})
-
-Tabs.Combat:AddSection("⭕ Campo de Visão (FOV)")
-
-Tabs.Combat:AddToggle("ShowFOV", {
-    Title = "⭕ Mostrar Círculo de FOV",
-    Description = "Exibe o círculo da área de mira na tela",
-    Default = false,
-    Callback = function(v) Settings.ShowFOV = v end
-})
-
-Tabs.Combat:AddSlider("FOVSize", {
-    Title = "📏 Tamanho do FOV",
-    Description = "Ajusta o tamanho da área de mira",
-    Min = 30,
-    Max = 500,
-    Default = 100,
-    Rounding = 0,
-    Callback = function(v) Settings.FOVSize = v end
-})
-
--- ==========================================
--- INTERFACE: ABA VISUALS
--- ==========================================
-Tabs.Visuals:AddSection("👁️ ESP")
-
-Tabs.Visuals:AddToggle("ESPMaster", {
-    Title = "👁️ Ativar ESP (Master)",
-    Description = "Liga ou desliga todos os recursos visuais",
-    Default = false,
-    Callback = function(v) Settings.ESP_Master = v end
-})
-
-Tabs.Visuals:AddSection("✨ Estilos")
-
-Tabs.Visuals:AddToggle("ESPPlayer", {
-    Title = "✨ Chams (Realce de Player)",
-    Description = "Destaca o corpo dos jogadores",
-    Default = false,
-    Callback = function(v) Settings.ESP_Player = v end
-})
-
-Tabs.Visuals:AddToggle("ESPBoxes", {
-    Title = "📦 Caixas (Boxes)",
-    Description = "Desenha uma caixa em volta dos jogadores",
-    Default = false,
-    Callback = function(v) Settings.ESP_Boxes = v end
-})
-
-Tabs.Visuals:AddToggle("ESPLines", {
-    Title = "📏 Linhas",
-    Description = "Desenha uma linha da tela até cada jogador",
-    Default = false,
-    Callback = function(v) Settings.ESP_Lines = v end
-})
-
-Tabs.Visuals:AddToggle("ESPNames", {
-    Title = "🏷️ Nomes dos Jogadores (ESP Name)",
-    Description = "Mostra o nome de cada jogador em cima da cabeça",
-    Default = false,
-    Callback = function(v) Settings.ESP_Names = v end
-})
-
--- ==========================================
--- INTERFACE: ABA MOVIMENTO
--- ==========================================
-Tabs.Movement:AddSection("🌀 Extras")
-
-Tabs.Movement:AddToggle("Spinbot", {
-    Title = "🌀 Spinbot",
-    Description = "Faz seu personagem girar sem parar",
-    Default = false,
-    Callback = function(v) Settings.Spinbot = v end
-})
-
--- ==========================================
--- INTERFACE: ABA DISCORD
--- ==========================================
-Tabs.Discord:AddSection("💬 Comunidade")
-
-Tabs.Discord:AddParagraph({
-    Title = "Entre no nosso Discord!",
-    Content = "Novidades, suporte e atualizações do NETRIX HUB."
-})
-
-Tabs.Discord:AddButton({
-    Title = "📋 Copiar Link do Discord",
-    Description = "https://discord.gg/yQyvXYM2CK",
-    Callback = function()
-        setclipboard("https://discord.gg/yQyvXYM2CK")
-        Fluent:Notify({
-            Title = "NETRIX HUB 3.0",
-            Content = "Link do Discord copiado!",
-            Duration = 4
-        })
-    end
-})
-
-Window:SelectTab(1)
-
-Fluent:Notify({
-    Title = "NETRIX HUB 3.0",
-    Content = "Script carregado com sucesso! 🔥",
-    Duration = 5
-})
