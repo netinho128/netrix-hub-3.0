@@ -1,10 +1,11 @@
 -- NETRIX HUB 3.0
--- Fluxo PVP | Interface limpa, FOV centralizado e deteccao rigorosa de mortos/caidos
+-- Fluxo PVP | ESP sincronizado (GuiInset), linha de cima, fundo apenas na area de funcoes e bolinha no slider do FOV
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local GuiService = game:GetService("GuiService")
 local Workspace = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
@@ -206,7 +207,7 @@ local function GetClosestTarget()
 end
 
 -- ==========================================
--- ESP (DRAWING)
+-- ESP (DRAWING SINCRONIZADO COM INSET)
 -- ==========================================
 local Accent = Color3.fromRGB(0, 212, 255)
 local ESPObjects = {}
@@ -216,13 +217,13 @@ local function EnsureESP(player)
 
     local box = Drawing.new("Square")
     box.Color = Accent
-    box.Thickness = 1.2
+    box.Thickness = 1.3
     box.Filled = false
     box.Visible = false
 
     local line = Drawing.new("Line")
     line.Color = Accent
-    line.Thickness = 1
+    line.Thickness = 1.1
     line.Visible = false
 
     local name = Drawing.new("Text")
@@ -283,7 +284,7 @@ end
 
 local Gui = CreateGui("NetrixHub30")
 
--- FOV centralizado via ScreenGui (sempre no meio exato em qualquer celular/PC)
+-- FOV centralizado via ScreenGui
 local FOVFrame = Instance.new("Frame")
 FOVFrame.Name = "NetrixFOV"
 FOVFrame.Parent = Gui
@@ -295,9 +296,7 @@ FOVFrame.BorderSizePixel = 0
 FOVFrame.Visible = false
 FOVFrame.ZIndex = 1
 
-local FOVCorner = Instance.new("UICorner", FOVFrame)
-FOVCorner.CornerRadius = UDim.new(1, 0)
-
+Instance.new("UICorner", FOVFrame).CornerRadius = UDim.new(1, 0)
 local FOVStroke = Instance.new("UIStroke", FOVFrame)
 FOVStroke.Color = Accent
 FOVStroke.Thickness = 1.4
@@ -367,7 +366,7 @@ FloatBtn.ZIndex = 30
 Instance.new("UICorner", FloatBtn).CornerRadius = UDim.new(0, 12)
 MakeDraggable(FloatBtn)
 
--- Janela principal compacta
+-- Janela principal compacta (sem imagem de fundo fora da area de funcoes)
 local Main = Instance.new("Frame")
 Main.Name = "MainWindow"
 Main.Parent = Gui
@@ -375,7 +374,7 @@ Main.AnchorPoint = Vector2.new(0.5, 0.5)
 Main.Position = UDim2.fromScale(0.5, 0.5)
 Main.Size = UDim2.fromOffset(470, 310)
 Main.BackgroundColor3 = Colors.Window
-Main.BackgroundTransparency = 0.06
+Main.BackgroundTransparency = 0.04
 Main.BorderSizePixel = 0
 Main.ClipsDescendants = true
 Main.ZIndex = 5
@@ -385,21 +384,11 @@ local MainStroke = Instance.new("UIStroke", Main)
 MainStroke.Color = Colors.Border
 MainStroke.Thickness = 1
 
-local BgArt = Instance.new("ImageLabel")
-BgArt.Parent = Main
-BgArt.Size = UDim2.fromScale(1, 1)
-BgArt.BackgroundTransparency = 1
-BgArt.Image = IMAGE_ID
-BgArt.ImageTransparency = 0.90
-BgArt.ScaleType = Enum.ScaleType.Crop
-BgArt.ZIndex = 1
-
 -- Barra superior
 local TopBar = Instance.new("Frame")
 TopBar.Parent = Main
 TopBar.Size = UDim2.new(1, 0, 0, 36)
 TopBar.BackgroundColor3 = Colors.Sidebar
-TopBar.BackgroundTransparency = 0.1
 TopBar.BorderSizePixel = 0
 TopBar.ZIndex = 6
 
@@ -450,13 +439,12 @@ Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 5)
 
 MakeDraggable(Main, TopBar)
 
--- Sidebar (SEM a linha divisoria dentro do UIListLayout)
+-- Sidebar limpa (sem imagem)
 local Sidebar = Instance.new("Frame")
 Sidebar.Parent = Main
 Sidebar.Position = UDim2.fromOffset(0, 36)
 Sidebar.Size = UDim2.new(0, 118, 1, -36)
 Sidebar.BackgroundColor3 = Colors.Sidebar
-Sidebar.BackgroundTransparency = 0.12
 Sidebar.BorderSizePixel = 0
 Sidebar.ZIndex = 6
 
@@ -469,7 +457,6 @@ SidePad.PaddingTop = UDim.new(0, 10)
 SidePad.PaddingLeft = UDim.new(0, 8)
 SidePad.PaddingRight = UDim.new(0, 8)
 
--- Linha divisoria parentada em Main para nao quebrar os botoes da sidebar
 local SideLine = Instance.new("Frame")
 SideLine.Parent = Main
 SideLine.Position = UDim2.fromOffset(118, 36)
@@ -478,13 +465,33 @@ SideLine.BackgroundColor3 = Colors.Border
 SideLine.BorderSizePixel = 0
 SideLine.ZIndex = 7
 
--- Area de conteudo
+-- Area das funcoes (com a imagem do Netrix apenas neste quadradinho)
 local Container = Instance.new("Frame")
+Container.Name = "FunctionsArea"
 Container.Parent = Main
-Container.Position = UDim2.fromOffset(128, 44)
-Container.Size = UDim2.new(1, -138, 1, -52)
-Container.BackgroundTransparency = 1
+Container.Position = UDim2.fromOffset(126, 44)
+Container.Size = UDim2.new(1, -134, 1, -52)
+Container.BackgroundColor3 = Color3.fromRGB(14, 15, 19)
+Container.BackgroundTransparency = 0.25
+Container.BorderSizePixel = 0
+Container.ClipsDescendants = true
 Container.ZIndex = 6
+Instance.new("UICorner", Container).CornerRadius = UDim.new(0, 7)
+
+local ContainerBg = Instance.new("ImageLabel")
+ContainerBg.Name = "NetrixPanelBg"
+ContainerBg.Parent = Container
+ContainerBg.Size = UDim2.fromScale(1, 1)
+ContainerBg.BackgroundTransparency = 1
+ContainerBg.Image = IMAGE_ID
+ContainerBg.ImageTransparency = 0.84
+ContainerBg.ScaleType = Enum.ScaleType.Crop
+ContainerBg.ZIndex = 6
+Instance.new("UICorner", ContainerBg).CornerRadius = UDim.new(0, 7)
+
+local ContainerStroke = Instance.new("UIStroke", Container)
+ContainerStroke.Color = Colors.Border
+ContainerStroke.Thickness = 1
 
 -- Notificacao discreta
 local Toast = Instance.new("Frame")
@@ -572,7 +579,8 @@ local function CreateTab(title, order)
 
     local page = Instance.new("ScrollingFrame")
     page.Parent = Container
-    page.Size = UDim2.fromScale(1, 1)
+    page.Position = UDim2.fromOffset(8, 8)
+    page.Size = UDim2.new(1, -16, 1, -16)
     page.BackgroundTransparency = 1
     page.BorderSizePixel = 0
     page.ScrollBarThickness = 2
@@ -715,9 +723,11 @@ end
 
 local function AddSlider(page, label, minV, maxV, defaultV, callback)
     local value = defaultV or minV
+    local relInit = math.clamp((value - minV) / (maxV - minV), 0, 1)
+
     local row = Instance.new("Frame")
     row.Parent = page
-    row.Size = UDim2.new(1, -4, 0, 44)
+    row.Size = UDim2.new(1, -4, 0, 48)
     row.BackgroundColor3 = Colors.Surface
     row.BackgroundTransparency = 0.25
     row.BorderSizePixel = 0
@@ -750,8 +760,8 @@ local function AddSlider(page, label, minV, maxV, defaultV, callback)
 
     local bar = Instance.new("Frame")
     bar.Parent = row
-    bar.Position = UDim2.fromOffset(10, 29)
-    bar.Size = UDim2.new(1, -20, 0, 5)
+    bar.Position = UDim2.fromOffset(10, 31)
+    bar.Size = UDim2.new(1, -20, 0, 6)
     bar.BackgroundColor3 = Colors.Off
     bar.BorderSizePixel = 0
     bar.ZIndex = 9
@@ -759,22 +769,46 @@ local function AddSlider(page, label, minV, maxV, defaultV, callback)
 
     local fill = Instance.new("Frame")
     fill.Parent = bar
-    fill.Size = UDim2.fromScale((value - minV) / (maxV - minV), 1)
+    fill.Size = UDim2.fromScale(relInit, 1)
     fill.BackgroundColor3 = Colors.Accent
     fill.BorderSizePixel = 0
     fill.ZIndex = 10
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+    -- Bolinha arrastavel do slider
+    local knob = Instance.new("Frame")
+    knob.Parent = bar
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.Position = UDim2.new(relInit, 0, 0.5, 0)
+    knob.Size = UDim2.fromOffset(14, 14)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 11
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+    local knobStroke = Instance.new("UIStroke", knob)
+    knobStroke.Color = Colors.Accent
+    knobStroke.Thickness = 2
+
+    -- Hitbox maior para facilitar arrastar no celular
+    local hit = Instance.new("TextButton")
+    hit.Parent = bar
+    hit.Position = UDim2.fromOffset(-6, -10)
+    hit.Size = UDim2.new(1, 12, 0, 26)
+    hit.BackgroundTransparency = 1
+    hit.Text = ""
+    hit.ZIndex = 12
 
     local dragging = false
     local function update(input)
         local rel = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
         value = math.floor(minV + (maxV - minV) * rel + 0.5)
         fill.Size = UDim2.fromScale(rel, 1)
+        knob.Position = UDim2.new(rel, 0, 0.5, 0)
         valLbl.Text = tostring(value)
         if callback then callback(value) end
     end
 
-    bar.InputBegan:Connect(function(input)
+    hit.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             update(input)
@@ -861,10 +895,11 @@ TabButtons["Combate"].Indicator.Visible = true
 TabPages["Combate"].Visible = true
 
 -- ==========================================
--- LOOP PRINCIPAL
+-- LOOP PRINCIPAL (ESP SINCRONIZADO)
 -- ==========================================
 RunService.RenderStepped:Connect(function()
     local viewport = Camera.ViewportSize
+    local inset = GuiService:GetGuiInset()
 
     FOVFrame.Size = UDim2.fromOffset(Settings.FOVSize * 2, Settings.FOVSize * 2)
     FOVFrame.Visible = Settings.ShowFOV
@@ -895,26 +930,33 @@ RunService.RenderStepped:Connect(function()
                 local root = char:FindFirstChild("HumanoidRootPart")
                 local head = char:FindFirstChild("Head")
                 if root and head then
+                    -- WorldToViewportPoint ja e relativo a area sem GuiInset; somamos inset para Drawing
                     local rootPos, onScreen = Camera:WorldToViewportPoint(root.Position)
                     if onScreen and rootPos.Z > 0 then
-                        local headPos = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.65, 0))
-                        local feetPos = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3.0, 0))
+                        local topPos = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.7, 0))
+                        local bottomPos = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3.0, 0))
 
-                        local height = math.clamp(math.abs(feetPos.Y - headPos.Y), 12, 600)
-                        local width = height * 0.58
-                        local boxX = rootPos.X - width * 0.5
-                        local boxY = headPos.Y
+                        local topY = topPos.Y + inset.Y
+                        local bottomY = bottomPos.Y + inset.Y
+                        local centerX = rootPos.X + inset.X
+
+                        local height = math.clamp(math.abs(bottomY - topY), 14, 600)
+                        local width = height * 0.56
+                        local boxX = centerX - width * 0.5
+                        local boxY = math.min(topY, bottomY)
 
                         obj.Box.Size = Vector2.new(width, height)
                         obj.Box.Position = Vector2.new(boxX, boxY)
                         obj.Box.Visible = Settings.ESP_Boxes
 
-                        obj.Line.From = Vector2.new(viewport.X * 0.5, viewport.Y)
-                        obj.Line.To = Vector2.new(rootPos.X, feetPos.Y)
+                        -- Linha vindo de cima da tela ate a cabeca do boneco
+                        obj.Line.From = Vector2.new(viewport.X * 0.5 + inset.X, 0)
+                        obj.Line.To = Vector2.new(centerX, boxY)
                         obj.Line.Visible = Settings.ESP_Lines
 
+                        -- Nome centralizado logo acima da caixa
                         obj.Name.Text = player.Name
-                        obj.Name.Position = Vector2.new(rootPos.X, boxY - 16)
+                        obj.Name.Position = Vector2.new(centerX, boxY - 16)
                         obj.Name.Visible = Settings.ESP_Names
 
                         if Settings.ESP_Player then
