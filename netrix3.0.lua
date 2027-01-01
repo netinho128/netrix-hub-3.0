@@ -1,5 +1,5 @@
--- NETRIX HUB 3.1
--- Fluxo PVP | Interface limpa e deteccao rigorosa de alvos mortos/caidos
+-- NETRIX HUB 3.0
+-- Fluxo PVP | Interface limpa, FOV centralizado e deteccao rigorosa de mortos/caidos
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -85,7 +85,6 @@ for _, p in ipairs(Players:GetPlayers()) do
 end
 Players.PlayerAdded:Connect(HookPlayer)
 
--- Verifica se o player esta realmente vivo e de pe (ignora morto/ragdoll/caido no chao)
 local function IsAliveStrict(player)
     if not player or player == LocalPlayer then return false end
     if DeadCache[player] then return false end
@@ -98,10 +97,8 @@ local function IsAliveStrict(player)
     local root = char:FindFirstChild("HumanoidRootPart")
     if not hum or not head or not root then return false end
 
-    -- Vida zerada ou quase zero
     if hum.Health <= 0.1 or hum.MaxHealth <= 0 then return false end
 
-    -- Atributos comuns de jogos PvP (downed/dead/knocked)
     if player:GetAttribute("Dead") == true
         or player:GetAttribute("Downed") == true
         or player:GetAttribute("Knocked") == true
@@ -111,13 +108,11 @@ local function IsAliveStrict(player)
         return false
     end
 
-    -- BoolValues comuns de estado morto/caido
     local deadVal = char:FindFirstChild("Dead") or char:FindFirstChild("IsDead") or char:FindFirstChild("Downed")
     if deadVal and deadVal:IsA("BoolValue") and deadVal.Value == true then
         return false
     end
 
-    -- Estados de humanoid caido / morto / ragdoll
     local state = hum:GetState()
     if state == Enum.HumanoidStateType.Dead
         or state == Enum.HumanoidStateType.Physics
@@ -127,24 +122,18 @@ local function IsAliveStrict(player)
         return false
     end
 
-    if hum.PlatformStand or hum.Sit then
-        -- Se estiver caido/deitado no chao, ignora
-        if root.CFrame.UpVector.Y < 0.45 then
-            return false
-        end
+    if (hum.PlatformStand or hum.Sit) and root.CFrame.UpVector.Y < 0.45 then
+        return false
     end
 
-    -- Checagem fisica: boneco deitado no chao (ragdoll / corpo morto sem Health=0)
     if root.CFrame.UpVector.Y < 0.45 then
         return false
     end
 
-    -- Checagem extra: se a cabeca estiver muito abaixo ou quase na mesma altura do root deitado
     if (head.Position.Y - root.Position.Y) < -0.5 then
         return false
     end
 
-    -- Verifica se a cabeca ainda tem joints conectados (em muitos jogos ela se solta na morte)
     if not head:FindFirstAncestorOfClass("Model") then
         return false
     end
@@ -217,17 +206,9 @@ local function GetClosestTarget()
 end
 
 -- ==========================================
--- DRAWING: FOV E ESP
+-- ESP (DRAWING)
 -- ==========================================
 local Accent = Color3.fromRGB(0, 212, 255)
-
-local FOVCircle = Drawing.new("Circle")
-FOVCircle.Color = Accent
-FOVCircle.Thickness = 1.2
-FOVCircle.Filled = false
-FOVCircle.Transparency = 0.75
-FOVCircle.Visible = false
-
 local ESPObjects = {}
 
 local function EnsureESP(player)
@@ -280,12 +261,13 @@ end
 Players.PlayerRemoving:Connect(CleanupPlayer)
 
 -- ==========================================
--- INTERFACE NATIVA (ESTILO HUB PROFISSIONAL)
+-- INTERFACE NATIVA
 -- ==========================================
-local function CreateGui()
+local function CreateGui(name)
     local gui = Instance.new("ScreenGui")
-    gui.Name = "NetrixHub31"
+    gui.Name = name
     gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
     if syn and syn.protect_gui then
@@ -299,17 +281,36 @@ local function CreateGui()
     return gui
 end
 
-local Gui = CreateGui()
+local Gui = CreateGui("NetrixHub30")
+
+-- FOV centralizado via ScreenGui (sempre no meio exato em qualquer celular/PC)
+local FOVFrame = Instance.new("Frame")
+FOVFrame.Name = "NetrixFOV"
+FOVFrame.Parent = Gui
+FOVFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+FOVFrame.Position = UDim2.fromScale(0.5, 0.5)
+FOVFrame.Size = UDim2.fromOffset(Settings.FOVSize * 2, Settings.FOVSize * 2)
+FOVFrame.BackgroundTransparency = 1
+FOVFrame.BorderSizePixel = 0
+FOVFrame.Visible = false
+FOVFrame.ZIndex = 1
+
+local FOVCorner = Instance.new("UICorner", FOVFrame)
+FOVCorner.CornerRadius = UDim.new(1, 0)
+
+local FOVStroke = Instance.new("UIStroke", FOVFrame)
+FOVStroke.Color = Accent
+FOVStroke.Thickness = 1.4
+FOVStroke.Transparency = 0.2
 
 local Colors = {
     Window = Color3.fromRGB(16, 17, 21),
     Sidebar = Color3.fromRGB(12, 13, 17),
     Surface = Color3.fromRGB(22, 24, 30),
-    SurfaceHover = Color3.fromRGB(28, 31, 39),
     Border = Color3.fromRGB(40, 44, 56),
     Text = Color3.fromRGB(232, 236, 244),
     Muted = Color3.fromRGB(132, 140, 156),
-    Accent = Color3.fromRGB(0, 212, 255),
+    Accent = Accent,
     Off = Color3.fromRGB(48, 52, 64)
 }
 
@@ -384,7 +385,6 @@ local MainStroke = Instance.new("UIStroke", Main)
 MainStroke.Color = Colors.Border
 MainStroke.Thickness = 1
 
--- Fundo sutil com a imagem do usuario
 local BgArt = Instance.new("ImageLabel")
 BgArt.Parent = Main
 BgArt.Size = UDim2.fromScale(1, 1)
@@ -414,7 +414,7 @@ TopLine.ZIndex = 7
 local TitleLbl = Instance.new("TextLabel")
 TitleLbl.Parent = TopBar
 TitleLbl.Position = UDim2.fromOffset(12, 0)
-TitleLbl.Size = UDim2.new(0, 220, 1, 0)
+TitleLbl.Size = UDim2.new(0, 100, 1, 0)
 TitleLbl.BackgroundTransparency = 1
 TitleLbl.Text = "NETRIX HUB"
 TitleLbl.TextColor3 = Colors.Text
@@ -428,7 +428,7 @@ VerLbl.Parent = TopBar
 VerLbl.Position = UDim2.fromOffset(96, 0)
 VerLbl.Size = UDim2.new(0, 120, 1, 0)
 VerLbl.BackgroundTransparency = 1
-VerLbl.Text = "v3.1  |  Fluxo PVP"
+VerLbl.Text = "v3.0  |  Fluxo PVP"
 VerLbl.TextColor3 = Colors.Muted
 VerLbl.Font = Enum.Font.Gotham
 VerLbl.TextSize = 11
@@ -450,7 +450,7 @@ Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 5)
 
 MakeDraggable(Main, TopBar)
 
--- Sidebar
+-- Sidebar (SEM a linha divisoria dentro do UIListLayout)
 local Sidebar = Instance.new("Frame")
 Sidebar.Parent = Main
 Sidebar.Position = UDim2.fromOffset(0, 36)
@@ -460,14 +460,6 @@ Sidebar.BackgroundTransparency = 0.12
 Sidebar.BorderSizePixel = 0
 Sidebar.ZIndex = 6
 
-local SideLine = Instance.new("Frame")
-SideLine.Parent = Sidebar
-SideLine.Position = UDim2.new(1, -1, 0, 0)
-SideLine.Size = UDim2.new(0, 1, 1, 0)
-SideLine.BackgroundColor3 = Colors.Border
-SideLine.BorderSizePixel = 0
-SideLine.ZIndex = 7
-
 local SideLayout = Instance.new("UIListLayout", Sidebar)
 SideLayout.Padding = UDim.new(0, 4)
 SideLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -476,6 +468,15 @@ local SidePad = Instance.new("UIPadding", Sidebar)
 SidePad.PaddingTop = UDim.new(0, 10)
 SidePad.PaddingLeft = UDim.new(0, 8)
 SidePad.PaddingRight = UDim.new(0, 8)
+
+-- Linha divisoria parentada em Main para nao quebrar os botoes da sidebar
+local SideLine = Instance.new("Frame")
+SideLine.Parent = Main
+SideLine.Position = UDim2.fromOffset(118, 36)
+SideLine.Size = UDim2.new(0, 1, 1, -36)
+SideLine.BackgroundColor3 = Colors.Border
+SideLine.BorderSizePixel = 0
+SideLine.ZIndex = 7
 
 -- Area de conteudo
 local Container = Instance.new("Frame")
@@ -543,8 +544,9 @@ local TabPages = {}
 
 local function CreateTab(title, order)
     local btn = Instance.new("TextButton")
+    btn.Name = title .. "Tab"
     btn.Parent = Sidebar
-    btn.Size = UDim2.new(1, 0, 0, 30)
+    btn.Size = UDim2.new(1, 0, 0, 32)
     btn.BackgroundColor3 = Colors.Surface
     btn.BackgroundTransparency = 1
     btn.BorderSizePixel = 0
@@ -853,7 +855,6 @@ AddButton(DiscordPage, "Copiar Link do Discord", function()
     Notify("Link do Discord copiado")
 end)
 
--- Ativa primeira aba
 TabButtons["Combate"].BackgroundTransparency = 0
 TabButtons["Combate"].TextColor3 = Colors.Text
 TabButtons["Combate"].Indicator.Visible = true
@@ -864,11 +865,9 @@ TabPages["Combate"].Visible = true
 -- ==========================================
 RunService.RenderStepped:Connect(function()
     local viewport = Camera.ViewportSize
-    local center = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
 
-    FOVCircle.Position = center
-    FOVCircle.Radius = Settings.FOVSize
-    FOVCircle.Visible = Settings.ShowFOV
+    FOVFrame.Size = UDim2.fromOffset(Settings.FOVSize * 2, Settings.FOVSize * 2)
+    FOVFrame.Visible = Settings.ShowFOV
 
     if Settings.Aimbot then
         local target, part = GetClosestTarget()
