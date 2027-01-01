@@ -1,5 +1,5 @@
 -- NETRIX HUB 3.0
--- Fluxo PVP | ESP sincronizado (GuiInset), linha de cima, fundo apenas na area de funcoes e bolinha no slider do FOV
+-- Fluxo PVP | ESP sincronizado por bounding box real, linha de cima, jogadores novos automaticos e bolinha no FOV
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -35,6 +35,7 @@ local Settings = {
 -- DETECCAO DE MORTE / CAIDO (DOWNED)
 -- ==========================================
 local DeadCache = {}
+local HookedPlayers = {}
 
 local function ClearDeadCache(player)
     DeadCache[player] = nil
@@ -43,7 +44,7 @@ end
 local function HookCharacter(player, char)
     ClearDeadCache(player)
 
-    local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+    local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 6)
     if not hum then return end
 
     hum.Died:Connect(function()
@@ -69,7 +70,9 @@ local function HookCharacter(player, char)
 end
 
 local function HookPlayer(player)
-    if player == LocalPlayer then return end
+    if not player or player == LocalPlayer or HookedPlayers[player] then return end
+    HookedPlayers[player] = true
+
     if player.Character then
         task.spawn(HookCharacter, player, player.Character)
     end
@@ -84,7 +87,9 @@ end
 for _, p in ipairs(Players:GetPlayers()) do
     HookPlayer(p)
 end
-Players.PlayerAdded:Connect(HookPlayer)
+Players.PlayerAdded:Connect(function(p)
+    HookPlayer(p)
+end)
 
 local function IsAliveStrict(player)
     if not player or player == LocalPlayer then return false end
@@ -181,6 +186,7 @@ local function GetClosestTarget()
     local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
 
     for _, player in ipairs(Players:GetPlayers()) do
+        HookPlayer(player)
         local ok = Settings.IgnoreDead and IsAliveStrict(player) or IsBasicValid(player)
         if ok and Settings.IgnoreTeam and IsTeammate(player) then
             ok = false
@@ -207,13 +213,14 @@ local function GetClosestTarget()
 end
 
 -- ==========================================
--- ESP (DRAWING SINCRONIZADO COM INSET)
+-- ESP (DRAWING)
 -- ==========================================
 local Accent = Color3.fromRGB(0, 212, 255)
 local ESPObjects = {}
 
 local function EnsureESP(player)
-    if ESPObjects[player] then return ESPObjects[player] end
+    local obj = ESPObjects[player]
+    if obj then return obj end
 
     local box = Drawing.new("Square")
     box.Color = Accent
@@ -233,8 +240,9 @@ local function EnsureESP(player)
     name.Outline = true
     name.Visible = false
 
-    ESPObjects[player] = { Box = box, Line = line, Name = name }
-    return ESPObjects[player]
+    obj = { Box = box, Line = line, Name = name }
+    ESPObjects[player] = obj
+    return obj
 end
 
 local function HideESP(obj)
@@ -252,6 +260,7 @@ local function CleanupPlayer(player)
         pcall(function() obj.Name:Remove() end)
         ESPObjects[player] = nil
     end
+    HookedPlayers[player] = nil
     ClearDeadCache(player)
     if player.Character then
         local hl = player.Character:FindFirstChild("NetrixChams")
@@ -260,6 +269,68 @@ local function CleanupPlayer(player)
 end
 
 Players.PlayerRemoving:Connect(CleanupPlayer)
+
+-- Calcula caixa 2D real projetando os 8 cantos do corpo do personagem
+local function GetCharacterScreenBox(char, inset)
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local head = char:FindFirstChild("Head")
+    if not root or not head then return nil end
+
+    local origin = root.CFrame
+    local halfX, halfY, halfZ = 1.15, 2.95, 0.95
+
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.RigType == Enum.HumanoidRigType.R6 then
+        halfX, halfY, halfZ = 1.05, 2.75, 0.85
+    end
+
+    local corners = {
+        Vector3.new(-halfX, -halfY, -halfZ),
+        Vector3.new(-halfX, -halfY,  halfZ),
+        Vector3.new(-halfX,  halfY, -halfZ),
+        Vector3.new(-halfX,  halfY,  halfZ),
+        Vector3.new( halfX, -halfY, -halfZ),
+        Vector3.new( halfX, -halfY,  halfZ),
+        Vector3.new( halfX,  halfY, -halfZ),
+        Vector3.new( halfX,  halfY,  halfZ)
+    }
+
+    local minX, minY = math.huge, math.huge
+    local maxX, maxY = -math.huge, -math.huge
+    local anyVisible = false
+
+    for _, offset in ipairs(corners) do
+        local worldPos = origin:PointToWorldSpace(offset)
+        local screenPos, onScreen = Camera:WorldToViewportPoint(worldPos)
+        if screenPos.Z > 0 then
+            local sx = screenPos.X + inset.X
+            local sy = screenPos.Y + inset.Y
+            if sx < minX then minX = sx end
+            if sx > maxX then maxX = sx end
+            if sy < minY then minY = sy end
+            if sy > maxY then maxY = sy end
+            if onScreen then anyVisible = true end
+        end
+    end
+
+    -- Garante que a cabeca fique dentro do topo da caixa
+    local headScreen, headOnScreen = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.65, 0))
+    if headScreen.Z > 0 then
+        local hy = headScreen.Y + inset.Y
+        if hy < minY then minY = hy end
+        if headOnScreen then anyVisible = true end
+    end
+
+    if not anyVisible or maxX <= minX or maxY <= minY then
+        return nil
+    end
+
+    local width = math.clamp(maxX - minX, 10, 900)
+    local height = math.clamp(maxY - minY, 16, 1200)
+    local centerX = (minX + maxX) * 0.5
+
+    return minX, minY, width, height, centerX, maxY
+end
 
 -- ==========================================
 -- INTERFACE NATIVA
@@ -775,7 +846,6 @@ local function AddSlider(page, label, minV, maxV, defaultV, callback)
     fill.ZIndex = 10
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
-    -- Bolinha arrastavel do slider
     local knob = Instance.new("Frame")
     knob.Parent = bar
     knob.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -789,7 +859,6 @@ local function AddSlider(page, label, minV, maxV, defaultV, callback)
     knobStroke.Color = Colors.Accent
     knobStroke.Thickness = 2
 
-    -- Hitbox maior para facilitar arrastar no celular
     local hit = Instance.new("TextButton")
     hit.Parent = bar
     hit.Position = UDim2.fromOffset(-6, -10)
@@ -920,67 +989,52 @@ RunService.RenderStepped:Connect(function()
         end
     end
 
-    for _, player in ipairs(Players:GetPlayers()) do
+    local currentPlayers = Players:GetPlayers()
+    local activeSet = {}
+
+    for _, player in ipairs(currentPlayers) do
         if player ~= LocalPlayer then
+            activeSet[player] = true
+            HookPlayer(player)
+
             local obj = EnsureESP(player)
             local char = player.Character
             local show = Settings.ESP_Master and IsAliveStrict(player) and not (Settings.IgnoreTeam and IsTeammate(player))
 
             if show and char then
-                local root = char:FindFirstChild("HumanoidRootPart")
-                local head = char:FindFirstChild("Head")
-                if root and head then
-                    -- WorldToViewportPoint ja e relativo a area sem GuiInset; somamos inset para Drawing
-                    local rootPos, onScreen = Camera:WorldToViewportPoint(root.Position)
-                    if onScreen and rootPos.Z > 0 then
-                        local topPos = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.7, 0))
-                        local bottomPos = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3.0, 0))
+                local boxX, boxY, width, height, centerX = GetCharacterScreenBox(char, inset)
+                if boxX then
+                    obj.Box.Size = Vector2.new(width, height)
+                    obj.Box.Position = Vector2.new(boxX, boxY)
+                    obj.Box.Visible = Settings.ESP_Boxes
 
-                        local topY = topPos.Y + inset.Y
-                        local bottomY = bottomPos.Y + inset.Y
-                        local centerX = rootPos.X + inset.X
+                    obj.Line.From = Vector2.new(viewport.X * 0.5, 0)
+                    obj.Line.To = Vector2.new(centerX, boxY)
+                    obj.Line.Visible = Settings.ESP_Lines
 
-                        local height = math.clamp(math.abs(bottomY - topY), 14, 600)
-                        local width = height * 0.56
-                        local boxX = centerX - width * 0.5
-                        local boxY = math.min(topY, bottomY)
+                    obj.Name.Text = player.Name
+                    obj.Name.Position = Vector2.new(centerX, boxY - 16)
+                    obj.Name.Visible = Settings.ESP_Names
 
-                        obj.Box.Size = Vector2.new(width, height)
-                        obj.Box.Position = Vector2.new(boxX, boxY)
-                        obj.Box.Visible = Settings.ESP_Boxes
-
-                        -- Linha vindo de cima da tela ate a cabeca do boneco
-                        obj.Line.From = Vector2.new(viewport.X * 0.5 + inset.X, 0)
-                        obj.Line.To = Vector2.new(centerX, boxY)
-                        obj.Line.Visible = Settings.ESP_Lines
-
-                        -- Nome centralizado logo acima da caixa
-                        obj.Name.Text = player.Name
-                        obj.Name.Position = Vector2.new(centerX, boxY - 16)
-                        obj.Name.Visible = Settings.ESP_Names
-
-                        if Settings.ESP_Player then
-                            local hl = char:FindFirstChild("NetrixChams")
-                            if not hl then
-                                hl = Instance.new("Highlight")
-                                hl.Name = "NetrixChams"
-                                hl.FillColor = Accent
-                                hl.OutlineColor = Accent
-                                hl.FillTransparency = 0.55
-                                hl.OutlineTransparency = 0
-                                hl.Adornee = char
-                                hl.Parent = char
-                            end
-                            hl.Enabled = true
-                        elseif char:FindFirstChild("NetrixChams") then
-                            char.NetrixChams.Enabled = false
+                    if Settings.ESP_Player then
+                        local hl = char:FindFirstChild("NetrixChams")
+                        if not hl then
+                            hl = Instance.new("Highlight")
+                            hl.Name = "NetrixChams"
+                            hl.FillColor = Accent
+                            hl.OutlineColor = Accent
+                            hl.FillTransparency = 0.55
+                            hl.OutlineTransparency = 0
+                            hl.Adornee = char
+                            hl.Parent = char
                         end
-                    else
-                        HideESP(obj)
-                        if char:FindFirstChild("NetrixChams") then char.NetrixChams.Enabled = false end
+                        hl.Enabled = true
+                    elseif char:FindFirstChild("NetrixChams") then
+                        char.NetrixChams.Enabled = false
                     end
                 else
                     HideESP(obj)
+                    if char:FindFirstChild("NetrixChams") then char.NetrixChams.Enabled = false end
                 end
             else
                 HideESP(obj)
@@ -988,6 +1042,12 @@ RunService.RenderStepped:Connect(function()
                     char.NetrixChams.Enabled = false
                 end
             end
+        end
+    end
+
+    for player in pairs(ESPObjects) do
+        if not activeSet[player] then
+            CleanupPlayer(player)
         end
     end
 end)
